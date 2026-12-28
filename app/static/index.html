@@ -114,6 +114,23 @@
   </div>
 </div>
 
+<!-- 扫码登录弹窗 -->
+<div class="modal-mask hidden" id="qrMask">
+  <div class="modal qr-modal">
+    <div class="modal-title">扫码登录闲鱼</div>
+    <div class="qr-box">
+      <img id="qrImg" alt="登录二维码" />
+      <div class="qr-placeholder" id="qrPlaceholder">正在生成二维码…</div>
+    </div>
+    <div class="qr-status" id="qrStatus">请用闲鱼 App 扫一扫</div>
+    <div class="modal-tip">打开手机闲鱼 → 右上角「扫一扫」→ 确认登录。本工具不会读取你的密码；如弹出人脸/真人验证，请直接在手机上完成后再继续。</div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="qrCancel">取消</button>
+      <button class="btn primary hidden" id="qrRetry">重新获取二维码</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast-wrap" id="toastWrap"></div>
 <script src="/static/app.js"></script>
 </body>

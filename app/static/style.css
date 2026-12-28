@@ -179,3 +179,12 @@ input, textarea, select { font-family: inherit; font-size: 14px; outline: none; 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #d8d5cd; border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ── 扫码登录弹窗 ── */
+.qr-modal { width: 330px; text-align: center; }
+.qr-box { position: relative; width: 200px; height: 200px; margin: 4px auto 10px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.qr-box img { width: 100%; height: 100%; object-fit: contain; display: none; }
+.qr-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
+.qr-status { font-size: 13.5px; color: #4a4f57; margin-bottom: 2px; }
+.qr-modal .modal-tip { text-align: left; }
+.qr-modal .modal-actions { justify-content: center; }

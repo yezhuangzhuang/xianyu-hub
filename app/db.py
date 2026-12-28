@@ -69,6 +69,12 @@ def init_db():
             value TEXT
         );
         """)
+        # 轻量迁移：v2 协议版新增字段
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(accounts)").fetchall()}
+        for name, decl in (("cookie", "TEXT DEFAULT ''"), ("device_id", "TEXT DEFAULT ''"),
+                           ("nick", "TEXT DEFAULT ''"), ("unb", "TEXT DEFAULT ''")):
+            if name not in cols:
+                c.execute(f"ALTER TABLE accounts ADD COLUMN {name} {decl}")
         c.commit()
 
 
@@ -112,8 +118,11 @@ def create_account(name: str) -> int | None:
 
 
 def list_accounts() -> list[dict]:
+    """列表接口用：不返回 cookie 明文，只给 has_cookie 标记。"""
     rows = get_conn().execute("""
-        SELECT a.*,
+        SELECT a.id, a.name, a.remark, a.enabled, a.status, a.last_login_at, a.last_sync_at,
+               a.last_error, a.created_at, a.nick, a.unb,
+               CASE WHEN COALESCE(a.cookie,'')<>'' THEN 1 ELSE 0 END AS has_cookie,
           (SELECT COALESCE(SUM(unread),0) FROM conversations c WHERE c.account_id=a.id) AS unread_total,
           (SELECT COUNT(*) FROM conversations c WHERE c.account_id=a.id) AS conv_total
         FROM accounts a ORDER BY a.id

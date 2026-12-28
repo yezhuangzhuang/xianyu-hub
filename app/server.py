@@ -13,10 +13,12 @@ from . import db
 from .config import BASE_DIR, MAX_ACCOUNTS, PROFILE_DIR
 from .browser_pool import BrowserPool
 from .collector import Collector
+from .xy.login_service import login_manager
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("server")
 
+# v2 起主链路改为协议层（HTTP 扫码 + WS），v1 的浏览器池/采集器不再启动
 pool = BrowserPool()
 collector = Collector(pool)
 _login_tasks: dict[int, asyncio.Task] = {}
@@ -25,16 +27,14 @@ _login_tasks: dict[int, asyncio.Task] = {}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    # 上次进程退出时残留的「登录中」状态复位
+    # 进程重启后，上次的在线/登录中状态都作废（M2 接入 WS 后由 Worker 重新上报）
     for a in db.list_accounts():
-        if a["status"] == "logging_in":
-            db.update_account(a["id"], status="offline", last_error="上次登录未完成")
-    await collector.start()
+        if a["status"] in ("logging_in", "online"):
+            db.update_account(a["id"], status="offline", last_error="" if a["status"] == "online" else "上次登录未完成")
     try:
         yield
     finally:
-        await collector.stop()
-        await pool.close_all()
+        pass
 
 
 app = FastAPI(title="闲鱼多账号工作台", lifespan=lifespan)
@@ -87,6 +87,13 @@ async def update_settings(payload: dict):
 
 # ─── 账号 ───
 
+def _safe_account(acc: dict | None) -> dict | None:
+    """对外返回账号信息时去掉敏感字段（cookie 等）。"""
+    if not acc:
+        return acc
+    return {k: v for k, v in acc.items() if k not in ("cookie", "device_id", "unb")}
+
+
 @app.get("/api/accounts")
 def accounts():
     return db.list_accounts()
@@ -102,7 +109,7 @@ def add_account(payload: dict):
     aid = db.create_account(name)
     if aid is None:
         return JSONResponse({"ok": False, "error": f"最多只能管理 {MAX_ACCOUNTS} 个账号"}, status_code=400)
-    return {"ok": True, "id": aid, "account": db.get_account(aid)}
+    return {"ok": True, "id": aid, "account": _safe_account(db.get_account(aid))}
 
 
 @app.patch("/api/accounts/{aid}")
@@ -116,7 +123,7 @@ def edit_account(aid: int, payload: dict):
     if "enabled" in payload:
         fields["enabled"] = 1 if payload["enabled"] else 0
     db.update_account(aid, **fields)
-    return {"ok": True, "account": db.get_account(aid)}
+    return {"ok": True, "account": _safe_account(db.get_account(aid))}
 
 
 @app.delete("/api/accounts/{aid}")
@@ -124,10 +131,7 @@ async def remove_account(aid: int):
     acc = db.get_account(aid)
     if not acc:
         return JSONResponse({"ok": False, "error": "账号不存在"}, status_code=404)
-    task = _login_tasks.pop(aid, None)
-    if task and not task.done():
-        task.cancel()
-    await pool.close_account(aid)
+    login_manager.cancel(aid)
     db.delete_account(aid)
     prof = PROFILE_DIR / f"acc_{aid}"
     if prof.exists():
@@ -135,49 +139,43 @@ async def remove_account(aid: int):
     return {"ok": True}
 
 
-@app.post("/api/accounts/{aid}/login")
-async def login_account(aid: int):
+# ─── v2：HTTP 扫码登录（二维码直接画在网页弹窗里，不再弹浏览器） ───
+
+@app.post("/api/accounts/{aid}/qr_start")
+async def qr_start(aid: int):
     acc = db.get_account(aid)
     if not acc:
         return JSONResponse({"ok": False, "error": "账号不存在"}, status_code=404)
-    old = _login_tasks.get(aid)
-    if old and not old.done():
-        return {"ok": True, "message": "登录窗口已打开，请在浏览器中完成扫码"}
-    if acc["status"] == "logging_in":
-        return {"ok": True, "message": "正在等待扫码登录"}
+    db.update_account(aid, status="logging_in", last_error="")
+    sess = login_manager.start(aid)
+    return {"ok": True, **{k: sess.get(k) for k in ("state", "status_text", "qr_png")}}
 
-    async def _do_login():
-        db.update_account(aid, status="logging_in", last_error="")
-        ok, err = await pool.login(aid)
-        if ok:
-            db.update_account(aid, status="online", last_login_at=int(time.time()), last_error="")
-            log.info("account %s logged in", aid)
-            # 登录后立刻同步一次
-            try:
-                await collector.sync_account(aid)
-            except Exception as e:
-                log.warning("post-login sync failed: %s", e)
-        else:
-            db.update_account(aid, status="offline", last_error=err or "登录未完成")
-            log.info("account %s login failed: %s", aid, err)
-        _login_tasks.pop(aid, None)
 
-    _login_tasks[aid] = asyncio.create_task(_do_login())
-    await asyncio.sleep(0.2)
-    return {"ok": True, "message": "已弹出登录窗口，请在浏览器中扫码登录"}
+@app.get("/api/accounts/{aid}/qr_status")
+async def qr_status(aid: int):
+    sess = login_manager.get(aid) or {"state": "idle", "status_text": "", "qr_png": ""}
+    if sess.get("state") in ("expired", "error", "cancelled"):
+        acc = db.get_account(aid)
+        if acc and acc["status"] == "logging_in":
+            db.update_account(aid, status="offline", last_error=sess.get("status_text") or "")
+    return {"ok": True, **{k: sess.get(k) for k in ("state", "status_text", "qr_png", "error")}}
+
+
+@app.post("/api/accounts/{aid}/qr_cancel")
+async def qr_cancel(aid: int):
+    login_manager.cancel(aid)
+    acc = db.get_account(aid)
+    if acc and acc["status"] == "logging_in":
+        db.update_account(aid, status="offline", last_error="已取消登录")
+    return {"ok": True}
 
 
 @app.post("/api/accounts/{aid}/debug")
 async def debug_snapshot(aid: int):
-    if not db.get_account(aid):
-        return JSONResponse({"ok": False, "error": "账号不存在"}, status_code=404)
-    try:
-        return await collector.debug_snapshot(aid)
-    except Exception as e:
-        return JSONResponse({"ok": False, "error": str(e)[:300]}, status_code=500)
+    return JSONResponse({"ok": False, "error": "v2 已改用协议层，不再支持网页快照"}, status_code=410)
 
 
-# ─── 会话 / 消息 ───
+# ─── 会话 / 消息（M2 接入 WS 后启用实时读写） ───
 
 @app.get("/api/conversations")
 def conversations(account_id: int | None = None, unread: int = 0):
@@ -186,10 +184,8 @@ def conversations(account_id: int | None = None, unread: int = 0):
 
 @app.get("/api/messages")
 async def messages(account_id: int, conv_id: str):
-    res = await collector.read_conversation(account_id, conv_id)
     return {
-        "ok": res.get("ok", False),
-        "error": res.get("error"),
+        "ok": True,
         "conversation": db.get_conversation(account_id, conv_id),
         "messages": db.list_messages(account_id, conv_id),
     }
@@ -197,16 +193,7 @@ async def messages(account_id: int, conv_id: str):
 
 @app.post("/api/reply")
 async def reply(payload: dict):
-    try:
-        aid = int(payload["account_id"])
-        conv_id = str(payload["conv_id"])
-        text = str(payload.get("text") or "")
-    except (KeyError, TypeError, ValueError):
-        return JSONResponse({"ok": False, "error": "参数不完整"}, status_code=400)
-    res = await collector.send_reply(aid, conv_id, text)
-    res["messages"] = db.list_messages(aid, conv_id)
-    res["conversation"] = db.get_conversation(aid, conv_id)
-    return res
+    return JSONResponse({"ok": False, "error": "消息通道（M2）尚未接入，暂时不能发送"}, status_code=501)
 
 
 # ─── 预留接口：批量上架 / 下架（后期接入，当前返回未实现） ───

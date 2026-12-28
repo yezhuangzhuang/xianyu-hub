@@ -11,6 +11,8 @@ const state = {
   messages: [],
   loadingMsgs: false,
   sending: false,
+  qrAid: null,
+  qrTimer: null,
 };
 
 const PALETTE = ['#ff9f43', '#5b8def', '#22a06b', '#e5484d', '#9b6bdf', '#2aa8b8', '#d98e2b', '#c2558f', '#6c7a89', '#3a9d5d'];
@@ -82,7 +84,8 @@ function renderAccounts() {
 
   for (const a of state.accounts) {
     const st = a.status || 'new';
-    const showLogin = st === 'new' || st === 'offline' || st === 'error';
+    const showLogin = st !== 'online';
+    const loginLabel = st === 'logging_in' ? '扫码中' : '登录';
     const unread = a.unread_total || 0;
     html += `
     <div class="acct-row ${state.filterAccount === a.id ? 'active' : ''}" data-aid="${a.id}">
@@ -93,7 +96,7 @@ function renderAccounts() {
       </div>
       <div class="acct-right">
         ${unread ? `<span class="acct-unread">${unread > 99 ? '99+' : unread}</span>` : ''}
-        ${showLogin ? `<button class="acct-login-btn" data-login="${a.id}">登录</button>` : ''}
+        ${showLogin ? `<button class="acct-login-btn" data-login="${a.id}">${loginLabel}</button>` : ''}
         <button class="acct-del" data-del="${a.id}" title="删除账号">×</button>
       </div>
     </div>`;
@@ -129,11 +132,56 @@ function renderAccounts() {
 }
 
 async function doLogin(aid) {
+  openQrModal(aid);
   try {
-    const r = await api(`/api/accounts/${aid}/login`, { method: 'POST' });
-    toast(r.message || '已弹出登录窗口，请扫码');
+    const r = await api(`/api/accounts/${aid}/qr_start`, { method: 'POST' });
+    applyQrState(r);
+  } catch (e) { setQrStatus('启动失败：' + e.message, true); return; }
+  clearInterval(state.qrTimer);
+  state.qrTimer = setInterval(() => pollQr(aid), 1500);
+  refreshAll();
+}
+
+/* ── 扫码登录弹窗 ── */
+function openQrModal(aid) {
+  state.qrAid = aid;
+  $('qrMask').classList.remove('hidden');
+  $('qrImg').style.display = 'none';
+  $('qrImg').src = '';
+  $('qrPlaceholder').style.display = 'flex';
+  $('qrPlaceholder').textContent = '正在生成二维码…';
+  $('qrStatus').textContent = '请用闲鱼 App 扫一扫';
+  $('qrRetry').classList.add('hidden');
+}
+function closeQrModal() {
+  clearInterval(state.qrTimer); state.qrTimer = null; state.qrAid = null;
+  $('qrMask').classList.add('hidden');
+}
+function setQrStatus(text, isErr) {
+  $('qrStatus').textContent = text;
+  $('qrStatus').style.color = isErr ? 'var(--red)' : '#4a4f57';
+}
+function applyQrState(r) {
+  if (r.qr_png) { $('qrImg').src = r.qr_png; $('qrImg').style.display = 'block'; $('qrPlaceholder').style.display = 'none'; }
+  if (r.status_text) setQrStatus(r.status_text, r.state === 'error' || r.state === 'expired');
+  const done = r.state === 'success';
+  const ended = done || r.state === 'expired' || r.state === 'error' || r.state === 'cancelled';
+  $('qrRetry').classList.toggle('hidden', !(r.state === 'expired' || r.state === 'error'));
+  if (done) {
+    toast('登录成功');
+    closeQrModal();
     refreshAll();
-  } catch (e) { toast(e.message, true); }
+  }
+}
+async function pollQr(aid) {
+  if (state.qrAid !== aid) return;
+  try {
+    const r = await api(`/api/accounts/${aid}/qr_status`);
+    applyQrState(r);
+    if (!['starting', 'waiting', 'scanned', 'confirming'].includes(r.state)) {
+      clearInterval(state.qrTimer); state.qrTimer = null;
+    }
+  } catch (e) { /* 忽略单次网络抖动 */ }
 }
 
 /* ── 会话列表 ── */
@@ -291,6 +339,14 @@ $('newAccountName').addEventListener('keydown', (ev) => { if (ev.key === 'Enter'
 $('chipAll').onclick = () => { state.filterUnread = false; $('chipAll').classList.add('active'); $('chipUnread').classList.remove('active'); renderConversations(); };
 $('chipUnread').onclick = () => { state.filterUnread = true; $('chipUnread').classList.add('active'); $('chipAll').classList.remove('active'); renderConversations(); };
 $('convSearch').addEventListener('input', (ev) => { state.search = ev.target.value; renderConversations(); });
+
+$('qrCancel').onclick = async () => {
+  const aid = state.qrAid;
+  closeQrModal();
+  if (aid) { try { await api(`/api/accounts/${aid}/qr_cancel`, { method: 'POST' }); } catch (e) {} }
+  refreshAll();
+};
+$('qrRetry').onclick = () => { if (state.qrAid) doLogin(state.qrAid); };
 
 $('btnSend').onclick = sendReply;
 $('replyInput').addEventListener('keydown', (ev) => {

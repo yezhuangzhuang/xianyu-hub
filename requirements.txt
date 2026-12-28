@@ -1,3 +1,9 @@
 fastapi
 uvicorn
+requests
+loguru
+qrcode
+pillow
+websockets
+# 以下为 v1 遗留（v2 主链路不再使用，保留供兼容/调试）
 playwright
