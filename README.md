@@ -71,3 +71,9 @@ data/
 - [ ] **M3 提醒**：桌面通知 + 声音 + 未读角标
 - [ ] **M4 风控保护**：冷静期 / 连续失败暂停 / 需验证提示 / 夜间模式
 - [ ] **M5** 小号稳定后再加号
+
+## 致谢与协议
+
+- 本项目的协议层实现（`app/xy/qr_login.py`、`app/xy/build_cookies.py`、`app/xy/gen_tfstk.js`、`app/xy/et_f.js` 等）参考/改自开源项目 [GuDong2003/xianyu-auto-reply-fix](https://github.com/GuDong2003/xianyu-auto-reply-fix)（AGPL-3.0），相关思路来自社区对闲鱼网页版协议的研究（`cv-cat/XianYuApis` 等）。
+- 因此本项目整体以 **AGPL-3.0** 协议开源，详见 `LICENSE`。
+- 仅供学习与个人自用；请勿用于违反平台规则的用途，使用风险自负。
