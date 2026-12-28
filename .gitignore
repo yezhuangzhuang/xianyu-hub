@@ -1,0 +1,13 @@
+# 依赖与虚拟环境
+.venv/
+__pycache__/
+*.pyc
+
+# 运行时数据（账号 profile、数据库、调试快照、日志）
+data/
+
+# 系统/编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

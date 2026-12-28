@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>闲鱼多账号工作台</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">鱼</span>
+    <div>
+      <div class="brand-title">闲鱼多账号工作台</div>
+      <div class="brand-sub">自用版 · 多账号消息聚合</div>
+    </div>
+  </div>
+  <nav class="top-tabs">
+    <button class="top-tab active" data-tab="messages">消息</button>
+    <button class="top-tab" data-tab="items">商品管理 <span class="soon">即将上线</span></button>
+  </nav>
+  <div class="top-right">
+    <div class="stat" id="statOnline" title="在线账号 / 账号上限">在线 0/10</div>
+    <div class="stat" id="statUnread" title="全部未读消息">未读 0</div>
+    <label class="poll-box">轮询
+      <select id="pollSelect">
+        <option value="15">15 秒</option>
+        <option value="30" selected>30 秒</option>
+        <option value="60">60 秒</option>
+        <option value="120">120 秒</option>
+      </select>
+    </label>
+    <button class="btn ghost" id="btnSync" title="立即刷新所有在线账号">立即刷新</button>
+  </div>
+</header>
+
+<main class="layout" id="viewMessages">
+  <!-- 左：账号列表 -->
+  <aside class="pane accounts-pane">
+    <div class="pane-head">
+      <span>账号</span>
+      <button class="btn small primary" id="btnAddAccount">＋ 添加</button>
+    </div>
+    <div class="account-list" id="accountList"></div>
+    <div class="pane-foot">
+      <div class="hint" id="accountHint">最多 10 个账号，每个账号独立浏览器登录</div>
+    </div>
+  </aside>
+
+  <!-- 中：会话列表 -->
+  <section class="pane conv-pane">
+    <div class="pane-head">
+      <span id="convTitle">全部会话</span>
+      <div class="conv-filters">
+        <button class="chip active" data-filter="all" id="chipAll">全部</button>
+        <button class="chip" data-filter="unread" id="chipUnread">未读</button>
+      </div>
+    </div>
+    <div class="conv-search"><input id="convSearch" type="text" placeholder="搜索昵称 / 内容 / 商品"></div>
+    <div class="conv-list" id="convList"></div>
+  </section>
+
+  <!-- 右：聊天窗口 -->
+  <section class="pane chat-pane" id="chatPane">
+    <div class="chat-empty" id="chatEmpty">
+      <div class="empty-art">💬</div>
+      <div class="empty-title">选择左侧会话查看聊天</div>
+      <div class="empty-sub">消息由各账号独立轮询汇总到这里；回复会通过该账号发出</div>
+    </div>
+    <div class="chat-view hidden" id="chatView">
+      <div class="chat-head">
+        <div class="chat-peer" id="chatPeer">—</div>
+        <div class="chat-meta">
+          <span class="acct-chip" id="chatAccount"></span>
+          <span class="chat-item-title" id="chatItemTitle"></span>
+        </div>
+      </div>
+      <div class="chat-messages" id="chatMessages"></div>
+      <div class="chat-composer">
+        <textarea id="replyInput" rows="2" placeholder="输入回复，Enter 发送，Shift+Enter 换行"></textarea>
+        <button class="btn primary" id="btnSend">发送</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 商品管理占位 -->
+<main class="layout hidden" id="viewItems">
+  <div class="placeholder-card">
+    <div class="ph-badge">预留模块</div>
+    <h2>批量上架 / 下架</h2>
+    <p>这个模块的接口已经留好，下个版本接入：</p>
+    <ul>
+      <li><code>GET /api/accounts/{aid}/items</code> — 读取某账号的在售 / 已下架商品</li>
+      <li><code>POST /api/items/batch</code> — 批量上架 / 下架（跨账号）</li>
+    </ul>
+    <p class="muted">当前版本先把多账号消息管理做稳，商品模块暂不开放。</p>
+  </div>
+</main>
+
+<!-- 添加账号弹窗 -->
+<div class="modal-mask hidden" id="modalMask">
+  <div class="modal">
+    <div class="modal-title">添加闲鱼账号</div>
+    <div class="modal-body">
+      <label class="field-label">备注名（方便区分，比如「主号」「数码号」）</label>
+      <input type="text" id="newAccountName" maxlength="30" placeholder="给这个账号起个名字">
+      <div class="modal-tip">添加后点「登录」，会弹出一个独立的浏览器窗口，用闲鱼 App 扫码即可。</div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modalCancel">取消</button>
+      <button class="btn primary" id="modalConfirm">添加并登录</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
